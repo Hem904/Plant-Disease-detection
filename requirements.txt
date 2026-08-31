@@ -1,0 +1,18 @@
+numpy>=1.26,<3.0
+opencv-python>=4.9,<5.0
+scikit-image>=0.22,<0.27
+scikit-learn>=1.4,<2.0
+pandas>=2.2,<3.1
+matplotlib>=3.8,<4.0
+seaborn>=0.13,<0.14
+joblib>=1.3,<2.0
+PyYAML>=6.0,<7.0
+fastapi>=0.110,<1.0
+uvicorn[standard]>=0.29,<1.0
+python-multipart>=0.0.9
+pytest>=8.0,<9.0
+httpx>=0.27
+
+# Optional: only needed to run scripts/download_dataset.py (fetches the real
+# PlantVillage dataset from Kaggle). Not required for the core pipeline.
+# kagglehub>=0.3

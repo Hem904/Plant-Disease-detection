@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "plant-disease-identifier"
+version = "0.1.0"
+description = "Classical CV/ML pipeline for plant leaf disease identification using OpenCV, K-Means, GLCM, and scikit-learn."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "numpy>=1.26,<3.0",
+    "opencv-python>=4.9,<5.0",
+    "scikit-image>=0.22,<0.27",
+    "scikit-learn>=1.4,<2.0",
+    "pandas>=2.2,<3.1",
+    "matplotlib>=3.8,<4.0",
+    "seaborn>=0.13,<0.14",
+    "joblib>=1.3,<2.0",
+    "PyYAML>=6.0,<7.0",
+    "fastapi>=0.110,<1.0",
+    "uvicorn[standard]>=0.29,<1.0",
+    "python-multipart>=0.0.9",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0,<9.0", "httpx>=0.27"]
+# Only needed to run scripts/download_dataset.py; not required for the core pipeline.
+kaggle = ["kagglehub>=0.3"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

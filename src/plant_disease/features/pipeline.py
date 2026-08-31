@@ -1,8 +1,9 @@
-"""End-to-end feature extraction: image path -> preprocessed -> segmented -> GLCM vector.
+"""End-to-end feature extraction: image path -> preprocessed -> segmented -> feature vector.
 
-This module is the single place where preprocessing, segmentation, and
-texture extraction are chained together, so training, evaluation, and
-prediction all build features identically.
+This module is the single place where preprocessing, segmentation,
+GLCM texture extraction, and color feature extraction are chained
+together, so training, evaluation, and prediction all build features
+identically.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import numpy as np
 import pandas as pd
 
 from plant_disease.config import Config
+from plant_disease.features.color import ColorFeatureError, color_feature_names, extract_color_features
 from plant_disease.features.texture import FeatureExtractionError, extract_glcm_features, feature_names
 from plant_disease.preprocessing.image import ImagePreprocessor, ImageProcessingError
 from plant_disease.segmentation.kmeans import SegmentationError, SegmentationResult, segment_leaf
@@ -68,7 +70,7 @@ def extract_features_for_image(
         morphology_iterations=config.segmentation.morphology_iterations,
     )
 
-    features = extract_glcm_features(
+    texture_features = extract_glcm_features(
         segmentation.segmented_region,
         distances=config.glcm.distances,
         angles_deg=config.glcm.angles_deg,
@@ -78,6 +80,16 @@ def extract_features_for_image(
         symmetric=config.glcm.symmetric,
         normed=config.glcm.normed,
     )
+    # Computed on the *preprocessed* image (not the background-zeroed segmented
+    # region) with the mask applied internally, so background pixels never bias
+    # the color statistics toward black. See features/color.py for rationale.
+    color_features = extract_color_features(
+        preprocessed,
+        segmentation.mask,
+        color_spaces=config.color.color_spaces,
+    )
+
+    features = {**texture_features, **color_features}
     return features, segmentation
 
 
@@ -99,7 +111,7 @@ def build_feature_dataframe(
     model input.
     """
     preprocessor = build_preprocessor(config)
-    expected_columns = feature_names(config.glcm.distances, config.glcm.properties)
+    expected_columns = get_feature_columns(config)
 
     rows: list[dict] = []
     failures = 0
@@ -109,7 +121,7 @@ def build_feature_dataframe(
         label = row[label_col]
         try:
             features, _ = extract_features_for_image(path, config, preprocessor)
-        except (ImageProcessingError, SegmentationError, FeatureExtractionError) as exc:
+        except (ImageProcessingError, SegmentationError, FeatureExtractionError, ColorFeatureError) as exc:
             logger.warning("Skipping image due to feature extraction failure: %s (%s)", path, exc)
             failures += 1
             continue
@@ -132,5 +144,13 @@ def build_feature_dataframe(
 
 
 def get_feature_columns(config: Config) -> list[str]:
-    """Return the ordered list of feature column names (excludes path/label)."""
-    return feature_names(config.glcm.distances, config.glcm.properties)
+    """Return the ordered list of feature column names (excludes path/label).
+
+    Order is deterministic: all GLCM texture features first, then all
+    color features. Changing this order (or the feature set) changes
+    what a previously trained model expects, so any change here
+    requires re-running scripts/prepare_data.py and scripts/train.py.
+    """
+    return feature_names(config.glcm.distances, config.glcm.properties) + color_feature_names(
+        config.color.color_spaces
+    )

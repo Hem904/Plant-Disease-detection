@@ -1,7 +1,7 @@
 # Plant Disease Identification Tool - Central Configuration
 # All tunable parameters live here so nothing is hard-coded in source files.
 
-seed: 24
+seed: 42
 
 paths:
   raw_data_dir: "data/raw"
@@ -39,8 +39,8 @@ segmentation:
 glcm:
   distances: [1, 3]
   angles_deg: [0, 45, 90, 135]
-  levels: 256
-  gray_levels_reduced: 32     # quantize to this many gray levels before GLCM (speed + stability)
+  levels: 64
+  gray_levels_reduced: 64     # bumped from 32: recovers more texture detail at a modest compute cost
   symmetric: true
   normed: true
   properties:
@@ -51,10 +51,23 @@ glcm:
     - "energy"
     - "correlation"
 
+color:
+  # Per-channel mean/std color statistics computed over the segmented
+  # foreground only. Added because GLCM texture features are computed
+  # on grayscale and discard color entirely, which is a large source
+  # of signal for diseases distinguished by chlorosis/necrosis/color
+  # rather than texture (see features/color.py docstring).
+  color_spaces: ["HSV", "LAB"]
+
 training:
   cv_folds: 5
   scoring: "f1_macro"
   n_jobs: -1
+  # GridSearchCV verbosity: 0 = silent, 1 = per-model summary,
+  # 2 = per-fold-per-param-combo start, 3 = start + score + timing per fit.
+  # 3 is useful for long-running searches (e.g. SVM with probability=True)
+  # so you can see it's alive and extrapolate a real ETA instead of guessing.
+  verbose: 3
 
 models:
   logistic_regression:

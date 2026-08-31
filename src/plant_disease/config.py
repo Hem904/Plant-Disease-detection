@@ -114,10 +114,16 @@ class GLCMConfig:
 
 
 @dataclass(frozen=True)
+class ColorConfig:
+    color_spaces: list[str]
+
+
+@dataclass(frozen=True)
 class TrainingConfig:
     cv_folds: int
     scoring: str
     n_jobs: int
+    verbose: int = 0
 
 
 @dataclass(frozen=True)
@@ -136,6 +142,7 @@ class Config:
     preprocessing: PreprocessingConfig
     segmentation: SegmentationConfig
     glcm: GLCMConfig
+    color: ColorConfig
     training: TrainingConfig
     models: dict[str, Any]
     api: ApiConfig
@@ -194,6 +201,7 @@ def load_config(config_path: str | Path = "configs/config.yaml") -> Config:
         preprocessing_raw = _require(raw, "preprocessing", "root")
         segmentation_raw = _require(raw, "segmentation", "root")
         glcm_raw = _require(raw, "glcm", "root")
+        color_raw = _require(raw, "color", "root")
         training_raw = _require(raw, "training", "root")
         api_raw = _require(raw, "api", "root")
 
@@ -210,6 +218,7 @@ def load_config(config_path: str | Path = "configs/config.yaml") -> Config:
             ),
             segmentation=SegmentationConfig(**segmentation_raw),
             glcm=GLCMConfig(**glcm_raw),
+            color=ColorConfig(**color_raw),
             training=TrainingConfig(**training_raw),
             models=_require(raw, "models", "root"),
             api=ApiConfig(**api_raw),

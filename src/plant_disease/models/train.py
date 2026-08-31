@@ -57,6 +57,14 @@ class ModelSearchResult:
     val_accuracy: float
 
 
+def _count_param_combos(param_grid: dict[str, list]) -> int:
+    """Count how many hyperparameter combinations a grid expands to (for logging/ETA context)."""
+    count = 1
+    for values in param_grid.values():
+        count *= len(values)
+    return count
+
+
 def build_pipeline(model_name: str, seed: int) -> Pipeline:
     """Build a ``StandardScaler -> classifier`` pipeline for the named model."""
     if model_name not in _MODEL_REGISTRY:
@@ -88,7 +96,10 @@ def tune_model(
         cv=cv,
         n_jobs=config.training.n_jobs,
         refit=True,
+        verbose=config.training.verbose,
     )
+    logger.info("Starting GridSearchCV for '%s' (%d param combos x %d folds)...", model_name,
+                _count_param_combos(param_grid), config.training.cv_folds)
     search.fit(x_train, y_train)
 
     best_index = search.best_index_

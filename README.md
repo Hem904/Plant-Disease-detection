@@ -33,7 +33,8 @@ Preprocessing        (resize → Gaussian denoise → CLAHE illumination normali
   ↓
 K-Means Segmentation (cluster in LAB space → select leaf cluster by greenness → morphological cleanup)
   ↓
-GLCM Feature Extraction (contrast, dissimilarity, homogeneity, ASM, energy, correlation)
+Feature Extraction   (GLCM texture: contrast, dissimilarity, homogeneity, ASM, energy, correlation
+                       + HSV/LAB color statistics over the segmented foreground)
   ↓
 Feature Scaling      (StandardScaler, fit on training data only)
   ↓
@@ -50,7 +51,10 @@ Prediction           (class + confidence + top-k)
 - Reusable OpenCV preprocessing pipeline (no duplicated logic across scripts).
 - K-Means leaf segmentation that selects the foreground cluster by a documented,
   measurable greenness heuristic rather than a hard-coded cluster index.
-- Configurable, fixed-length GLCM texture feature vectors.
+- Configurable, fixed-length GLCM texture feature vectors, complemented by HSV/LAB
+  color statistics computed over the segmented foreground (GLCM alone discards all
+  color information, which matters a lot for color-based disease symptoms like
+  chlorosis or necrosis).
 - Three classical classifiers tuned via `GridSearchCV` with stratified CV,
   compared on accuracy, precision, recall, F1 (macro & weighted), and confusion
   matrix.
@@ -212,3 +216,152 @@ Example response:
 `GET /health` reports `{"status": "ok", "model_loaded": true, "classes": [...]}`,
 or `"status": "degraded", "model_loaded": false` if no trained model is present
 yet.
+
+## Results
+
+These are the **actual, measured results** from running
+`generate_synthetic_demo_dataset.py` → `prepare_data.py` → `train.py` →
+`evaluate.py` in this repository (240 synthetic images, 4 classes, seed=42,
+173 train / 31 validation / 36 test images). No numbers here are invented.
+
+**Validation set — model comparison** (used for model selection):
+
+| Model               | 5-fold CV Macro F1 | Validation Accuracy | Validation Macro F1 |
+| ------------------- | ------------------: | -------------------: | --------------------: |
+| Logistic Regression |               1.000 |                 1.000 |                  1.000 |
+| Random Forest       |               1.000 |                 1.000 |                  1.000 |
+| SVM                 |               1.000 |                 1.000 |                  1.000 |
+
+**Selected model:** Logistic Regression (`C=0.1`), the first model to reach the
+top validation score.
+
+**Held-out test set — final evaluation** (36 images, touched only once):
+
+| Metric              | Score |
+| ------------------- | ----: |
+| Accuracy            | 1.000 |
+| Macro Precision     | 1.000 |
+| Macro Recall        | 1.000 |
+| Macro F1            | 1.000 |
+| Weighted F1         | 1.000 |
+
+All three models reached perfect separation on this dataset. This is expected
+and **not evidence of real-world accuracy**: the synthetic classes have
+distinct, non-overlapping color/texture parameters by construction, which
+makes them much easier to separate than real disease symptoms (which often
+share color and texture cues). The purpose of this run is to prove the
+pipeline works correctly end-to-end — extraction, tuning, selection,
+persistence, and inference all functioning — not to claim any particular
+diagnostic accuracy. **Re-run this pipeline on a real, labeled leaf-image
+dataset to obtain a meaningful accuracy figure.**
+
+### Real-dataset baseline (PlantVillage, 42 classes, pre-color-features)
+
+For transparency, here is an earlier real run on the actual PlantVillage
+dataset (39,408 train / 6,955 validation images, 42 classes), using an
+earlier version of this pipeline that extracted **GLCM texture features
+only** (no HSV/LAB color statistics):
+
+| Model               | 5-fold CV Macro F1 | Validation Accuracy | Validation Macro F1 |
+| ------------------- | ------------------: | -------------------: | --------------------: |
+| Logistic Regression |               0.291 |                 0.380 |                  0.294 |
+| Random Forest       |               0.311 |                 0.374 |                  0.310 |
+| SVM (rbf, C=10)     |               0.339 |                 0.448 |                  0.345 |
+
+This is meaningfully better than chance (1/42 ≈ 0.024) but far below what a
+CNN typically achieves on this same dataset (often 95%+). The gap is
+expected: GLCM texture alone discards color entirely, and a large share of
+PlantVillage disease symptoms (chlorosis, necrosis, leaf-spot pigmentation)
+are primarily distinguished by *color*, not texture. This is exactly why
+this pipeline now also extracts HSV/LAB color statistics over the segmented
+foreground (see `src/plant_disease/features/color.py`) — that change had not
+yet been re-run on the real dataset at the time of writing. If you re-run
+`prepare_data.py` + `train.py` on real data with the current version of this
+pipeline, expect the color features to close some of this gap, though
+GLCM+color statistics are still a much weaker representation than a learned
+CNN embedding.
+
+## Limitations
+
+- **Lighting sensitivity**: CLAHE mitigates but does not eliminate the effect
+  of harsh shadows/highlights on segmentation and texture stats.
+- **Background variation**: the K-Means segmentation heuristic assumes the
+  leaf is the most "green" region; green backgrounds (grass, other plants)
+  can confuse it.
+- **Segmentation failures**: late-stage diseased leaves (brown/yellow/
+  necrotic) may score low on greenness and be partially excluded from the
+  foreground mask.
+- **Dataset bias**: any model trained here only generalizes to conditions
+  similar to its training images (lighting, camera, crop species, disease
+  stages present).
+- **Visually similar diseases**: two diseases with similar color/texture
+  signatures may not be separable by GLCM features alone.
+- **Limited generalization**: classical hand-engineered features capture far
+  less visual nuance than a learned CNN representation.
+- **Classical feature limits**: GLCM captures second-order texture statistics
+  only; it has no notion of lesion shape, spatial layout, or higher-order
+  patterns.
+
+## Future Improvements
+
+- Compare against a CNN / transfer-learning baseline (e.g. a small
+  MobileNet) to quantify the gap between classical and deep features.
+- Learned/semantic segmentation instead of color-based K-Means.
+- A larger, more diverse, real-world labeled dataset.
+- Data augmentation (rotation, lighting jitter) to test robustness.
+- Model explainability (e.g. SHAP on the GLCM feature space).
+- Deployment optimization (batching, caching, async inference).
+
+## Project Structure
+
+```
+plant-disease-identifier/
+├── configs/config.yaml          # all tunable parameters
+├── data/                        # raw/ (not committed), processed/ (cached features)
+├── models/                      # trained pipeline + label encoder + metadata
+├── src/plant_disease/
+│   ├── config.py                # typed YAML config loader
+│   ├── data/                    # dataset discovery + splitting
+│   ├── preprocessing/           # OpenCV preprocessing pipeline
+│   ├── segmentation/            # K-Means leaf segmentation
+│   ├── features/                # GLCM extraction + full feature pipeline
+│   ├── models/                  # training, evaluation, prediction
+│   ├── visualization/           # all matplotlib/seaborn figures
+│   └── api/                     # FastAPI app
+├── scripts/                     # prepare_data.py, train.py, evaluate.py, predict.py
+├── tests/                       # pytest suite, synthetic fixtures only
+└── outputs/                     # generated figures/ and metrics/
+```
+
+## Interview Questions to Be Prepared For
+
+- Why LAB color space for K-Means instead of RGB? What does it separate that
+  RGB doesn't?
+- Why quantize gray levels before computing the GLCM, and what's the
+  trade-off in choosing 32 vs. 256 levels?
+- How does the leaf-cluster selection heuristic work, and what are two
+  concrete scenarios where it fails?
+- Why is feature scaling fit only on training data, and what would go wrong
+  (concretely, in terms of the math) if it were fit on the full dataset?
+- Why is model selection based on the validation set rather than training
+  accuracy or test accuracy? What's the difference between validation and
+  test set roles here?
+- Why refit the selected model on train+val before final testing instead of
+  just using the model fit during grid search?
+- What do macro F1 and weighted F1 each emphasize, and when would you prefer
+  one over the other (e.g. under class imbalance)?
+- Why does `/predict` in the API load the whole pipeline (scaler + classifier)
+  rather than just the classifier?
+- What's a concrete failure mode of GLCM-based texture features for disease
+  classification that a CNN could handle better?
+- Why does `select_leaf_cluster` never assume a fixed cluster index, and how
+  else could you have made that assignment more robust (e.g. multiple
+  measurable cues instead of one)?
+- Why did adding color statistics (HSV/LAB mean/std) alongside GLCM texture
+  matter for this dataset specifically? What class of disease symptom does
+  grayscale texture alone systematically miss?
+- Why compute color statistics as per-channel mean/std instead of full color
+  histograms, and what's the tradeoff?
+- Why is the color mask applied to the *preprocessed* image rather than the
+  already background-zeroed `segmented_region`, and what would go wrong if
+  you used the zeroed image instead?

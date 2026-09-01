@@ -34,11 +34,15 @@ from plant_disease.config import Config
 logger = logging.getLogger(__name__)
 
 _MODEL_REGISTRY = {
-    "logistic_regression": lambda seed: LogisticRegression(random_state=seed),
-    "random_forest": lambda seed: RandomForestClassifier(random_state=seed),
-    "svm": lambda seed: SVC(random_state=seed),
+    # class_weight="balanced" reweights each class inversely proportional to
+    # its frequency, so rare classes contribute as much to the loss as common
+    # ones. PlantVillage's per-class counts vary substantially, which
+    # otherwise biases these models toward predicting majority classes --
+    # directly hurting macro F1, the metric used for model selection.
+    "logistic_regression": lambda seed: LogisticRegression(random_state=seed, class_weight="balanced"),
+    "random_forest": lambda seed: RandomForestClassifier(random_state=seed, class_weight="balanced"),
+    "svm": lambda seed: SVC(random_state=seed, class_weight="balanced"),
 }
-
 
 class TrainingError(Exception):
     """Raised for invalid training configuration or data."""
